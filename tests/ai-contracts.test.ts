@@ -8,6 +8,8 @@ import {
   validateRecommendationRequest,
   validateRoomAnalysisRequest,
   buildRecommendationPrompt,
+  isSafeHttpHeaderValue,
+  isSafeHttpUrl,
   type CatalogItem,
 } from '../supabase/functions/furnivision-ai/contracts.ts';
 
@@ -85,6 +87,25 @@ test('room analysis paths must belong to the signed-in user', () => {
   assert.equal(validateRoomAnalysisRequest({ imagePath: 'user-1/../user-2/x.jpg' }, 'user-1').ok, false);
   assert.equal(validateRoomAnalysisRequest({ imagePath: 'user-1\\photo.jpg' }, 'user-1').ok, false);
   assert.equal(validateRoomAnalysisRequest({}, '').ok, false);
+});
+
+test('HTTP header validation rejects line breaks, control characters and non-ASCII secrets', () => {
+  assert.equal(isSafeHttpHeaderValue('AIzaSyABC-123_xyz'), true);
+  assert.equal(isSafeHttpHeaderValue('sk-proj-abc.def'), true);
+  assert.equal(isSafeHttpHeaderValue('abc\r\nX-Evil: 1'), false);
+  assert.equal(isSafeHttpHeaderValue('abc\n'), false);
+  assert.equal(isSafeHttpHeaderValue('abc\tdef'), false);
+  assert.equal(isSafeHttpHeaderValue('abc\u0000def'), false);
+  assert.equal(isSafeHttpHeaderValue('clé'), false);
+  assert.equal(isSafeHttpHeaderValue(''), false);
+});
+
+test('provider URL validation rejects malformed values without exposing them', () => {
+  assert.equal(isSafeHttpUrl('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'), true);
+  assert.equal(isSafeHttpUrl('http://localhost:8080/v1/chat/completions'), true);
+  assert.equal(isSafeHttpUrl('https://example.com/\nX: 1'), false);
+  assert.equal(isSafeHttpUrl('not a url'), false);
+  assert.equal(isSafeHttpUrl(''), false);
 });
 
 test('recommendation prompt is catalog-grounded and injection resistant', () => {

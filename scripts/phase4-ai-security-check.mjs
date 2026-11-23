@@ -15,6 +15,7 @@ const sql = read('supabase/phase4_ai_room_storage.sql');
 const edge = read('supabase/functions/furnivision-ai/index.ts');
 const storageService = read('src/services/storageService.ts');
 const aiService = read('src/services/aiService.ts');
+const aiContracts = read('supabase/functions/furnivision-ai/contracts.ts');
 const assistantPage = read('src/pages/AIAssistant.tsx');
 const studioPage = read('src/pages/RoomStudio.tsx');
 
@@ -34,6 +35,9 @@ check('recommendations use the caller JWT client (RLS intact)', /userClient\s*\n
 check('missing credentials return AI_NOT_CONFIGURED', /'AI_NOT_CONFIGURED'/.test(edge));
 check('invented product ids are filtered by parseRecommendationOutput', /parseRecommendationOutput\(/.test(edge));
 check('browser service never reads an API key', !/Deno\.env|AI_API_KEY|sk-[A-Za-z0-9]/.test(aiService));
+check('API key header value is validated before fetch', /isSafeHttpHeaderValue\(apiKey\)/.test(edge) && /Authorization: `Bearer \$\{config\.apiKey\}`/.test(edge));
+check('provider URL is validated before fetch', /isSafeHttpUrl\(/.test(edge) && /isSafeHttpUrl/.test(aiContracts));
+check('config validation runs before callLlm', edge.indexOf('validateAiConfiguration()') < edge.indexOf('await callLlm('));
 check('assistant no longer uses a timer-based fake reply', !/setTimeout|replyTimer/.test(assistantPage));
 check('assistant passes AI reasons to real catalog cards', /reason=\{reasons\.get\(/.test(assistantPage));
 check('studio no longer shows fabricated fit or clearance metrics', !/96%|Walking Corridor|alert\(/.test(studioPage));

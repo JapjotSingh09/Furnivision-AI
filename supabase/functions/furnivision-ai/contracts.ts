@@ -240,6 +240,27 @@ export function buildRoomAnalysisPrompt(hasNotes: boolean): { system: string; us
   };
 }
 
+/**
+ * HTTP header values must be printable ASCII. CR/LF, tabs, control characters
+ * and non-ASCII bytes make fetch() throw "failed to parse header value" before
+ * any network request is made. Secrets are checked with this before building
+ * the Authorization header; the value itself is never logged or returned.
+ */
+export function isSafeHttpHeaderValue(value: string): boolean {
+  return typeof value === 'string' && /^[\x21-\x7E]+$/.test(value);
+}
+
+/** Validates the provider endpoint without ever exposing its value. */
+export function isSafeHttpUrl(value: string): boolean {
+  if (typeof value !== 'string' || !/^https?:\/\/\S+$/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 /** Extracts the first JSON object from an LLM response, tolerating code fences. */
 export function parseJsonObject(rawText: string): Record<string, unknown> {
   if (typeof rawText !== 'string' || !rawText.trim()) return {};

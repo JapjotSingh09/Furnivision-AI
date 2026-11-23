@@ -22,6 +22,8 @@ import {
   sanitizeText,
   validateRecommendationRequest,
   validateRoomAnalysisRequest,
+  isSafeHttpHeaderValue,
+  isSafeHttpUrl,
   type AiErrorEnvelope,
   type CatalogItem,
   type RecommendationResponse,
@@ -79,12 +81,42 @@ interface LlmConfig {
   visionModel: string;
 }
 
+const DEFAULT_AI_API_URL = 'https://api.openai.com/v1/chat/completions';
+
+/**
+ * Validates configuration BEFORE fetch() builds any header. A secret that
+ * contains CR/LF or non-ASCII characters would otherwise make Deno's fetch
+ * throw "failed to parse header value". Only a safe, non-secret description is
+ * returned to the caller; the credential itself is never logged or echoed.
+ */
+function validateAiConfiguration(): { valid: boolean; message: string } {
+  const apiKey = env('AI_API_KEY');
+  if (!apiKey) {
+    return {
+      valid: false,
+      message: 'AI credentials are not configured. Ask the administrator to set the AI_API_KEY Supabase secret.',
+    };
+  }
+  if (!isSafeHttpHeaderValue(apiKey)) {
+    return {
+      valid: false,
+      message:
+        'The configured AI credential contains characters that are not valid in an HTTP header ' +
+        '(line breaks, whitespace or non-ASCII characters). Re-set the AI_API_KEY secret with a single-line value.',
+    };
+  }
+  if (!isSafeHttpUrl(env('AI_API_URL') || DEFAULT_AI_API_URL)) {
+    return { valid: false, message: 'AI_API_URL is not a valid HTTP(S) URL.' };
+  }
+  return { valid: true, message: '' };
+}
+
 function readLlmConfig(): LlmConfig | null {
   const apiKey = env('AI_API_KEY');
   if (!apiKey) return null;
   return {
     apiKey,
-    apiUrl: env('AI_API_URL') || 'https://api.openai.com/v1/chat/completions',
+    apiUrl: env('AI_API_URL') || DEFAULT_AI_API_URL,
     textModel: env('AI_TEXT_MODEL') || 'gpt-4o-mini',
     visionModel: env('AI_VISION_MODEL') || 'gpt-4o-mini',
   };
@@ -175,8 +207,13 @@ Deno.serve(async (req: Request) => {
     return fail(400, 'INVALID_REQUEST', 'Unknown AI action.');
   }
 
-  // 3. Configuration is checked SERVER SIDE. The browser can never pretend an
-  //    analysis succeeded when credentials are absent.
+  // 3. Configuration is checked SERVER SIDE, before any header is built.
+  //    The browser can never pretend an analysis succeeded when credentials
+  //    are absent or malformed.
+  const configCheck = validateAiConfiguration();
+  if (!configCheck.valid) {
+    return fail(503, 'AI_NOT_CONFIGURED', configCheck.message);
+  }
   const llm = readLlmConfig();
   if (!llm) {
     return fail(
