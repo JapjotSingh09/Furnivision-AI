@@ -14,11 +14,12 @@
 -- Safe to re-run. SECURITY INVOKER is deliberate: product visibility continues
 -- to be governed by the existing products SELECT policy.
 --
--- Optional live-data fix (the seeded wardrobe image currently returns HTTP 404;
--- the UI already renders its "Image unavailable" placeholder). Uncomment to fix
--- the existing row after verifying the replacement URL:
+-- Optional live-data fix (the seeded wardrobe image returns HTTP 404). The app
+-- already maps that exact dead URL to the verified local asset
+-- /images/wardrobe-fallback.jpg at mapping time, so no SQL is needed. To repair
+-- the stored row itself, uncomment after verifying the replacement URL:
 --   UPDATE public.products
---      SET image_url = 'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=80'
+--      SET image_url = 'https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=900&q=80'
 --    WHERE id = 'e1000000-0000-0000-0000-000000000008';
 -- supabase/seed.sql has already been updated for future seeds.
 -- ==============================================================================

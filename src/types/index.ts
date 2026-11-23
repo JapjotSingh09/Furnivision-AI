@@ -1,4 +1,5 @@
 import type { ProductRecord, CategoryRecord, ManufacturerRecord } from './database';
+import { resolveProductImage } from '../lib/productImage.ts';
 
 export interface Category {
   id: string;
@@ -85,7 +86,7 @@ export function mapProductRecordToUI(record: ProductRecord, summary?: ReviewSumm
     category_id: record.category_id,
     rating: summary?.rating ?? 0,
     reviewCount: summary?.reviewCount ?? 0,
-    image: record.image_url,
+    image: resolveProductImage(record.image_url) || '',
     dimensions: dimensionString,
     material: record.material || undefined,
     inStock: record.stock_status !== 'out_of_stock',

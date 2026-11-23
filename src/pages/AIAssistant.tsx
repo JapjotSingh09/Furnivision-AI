@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Bot, 
@@ -30,6 +30,15 @@ export const AIAssistant: React.FC = () => {
   ]);
   const [inputPrompt, setInputPrompt] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Avoid setting state after this page has been unmounted mid-reply.
+  useEffect(
+    () => () => {
+      if (replyTimer.current) clearTimeout(replyTimer.current);
+    },
+    []
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -81,18 +90,18 @@ export const AIAssistant: React.FC = () => {
     setInputPrompt('');
     setIsAnalyzing(true);
 
-    setTimeout(() => {
+    replyTimer.current = setTimeout(() => {
       let recommended: string[] = [];
       let replyText = `Based on your request, I analyzed authentic creations from our regional craftsman partners. Here are pieces that perfectly align with your proportions and budget constraints:`;
 
       if (text.toLowerCase().includes('bed') || text.toLowerCase().includes('bedroom')) {
         const beds = catalog.filter((p) => p.category.toLowerCase().includes('bed') || p.category.toLowerCase().includes('mattress'));
         recommended = beds.slice(0, 2).map((b) => b.id);
-        replyText = `For a serene, enduring bedroom, I recommend combining the handcrafted Kyoto Solid Sheesham Platform Bed with our Serenity Orthopedic Hybrid Mattress.`;
+        replyText = 'For a serene, enduring bedroom, these handcrafted pieces from our verified workshops are a strong match:';
       } else if (text.toLowerCase().includes('dining')) {
         const dinings = catalog.filter((p) => p.category.toLowerCase().includes('dining') || p.category.toLowerCase().includes('chair'));
         recommended = dinings.slice(0, 2).map((d) => d.id);
-        replyText = `Here is our celebrated Nordic Minimalist Oak ensemble alongside sculptural accent chairs crafted for effortless dining and entertaining.`;
+        replyText = 'Here are handcrafted dining and seating pieces from our verified workshops:';
       } else {
         const sofas = catalog.filter((p) => p.category.toLowerCase().includes('sofa') || p.category.toLowerCase().includes('living'));
         recommended = sofas.slice(0, 2).map((s) => s.id);

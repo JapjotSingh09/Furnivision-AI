@@ -7,7 +7,7 @@
  *
  * Run with: node scripts/phase3-marketplace-live-check.mjs
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -154,16 +154,26 @@ assert.equal(
   products.length
 );
 
-// Non-blocking media check: broken URLs must fall back to the placeholder.
+// Media check: every image the UI will actually request must be reachable.
+// Dead seeded URLs are corrected by resolveProductImage() in the mapper.
 const brokenImages = [];
 for (const product of products) {
+  if (product.image.startsWith('/')) {
+    if (!existsSync(new URL(`../public${product.image}`, import.meta.url))) {
+      brokenImages.push({ id: product.id, name: product.name, status: 'missing-local-asset' });
+    }
+    continue;
+  }
   try {
     const response = await fetch(product.image, { method: 'HEAD' });
-    if (response.status !== 200) brokenImages.push({ id: product.id, name: product.name, status: response.status });
+    if (response.status !== 200) {
+      brokenImages.push({ id: product.id, name: product.name, status: response.status });
+    }
   } catch {
     brokenImages.push({ id: product.id, name: product.name, status: 'network-error' });
   }
 }
+assert.deepEqual(brokenImages, [], 'one or more mapped product images are unreachable');
 
 console.log(
   JSON.stringify(
@@ -185,7 +195,8 @@ console.log(
       madeToOrderCount: madeToOrder.length,
       reviewsHonest: reviews.length === 0 ? products.every((p) => p.rating === 0) : 'n/a',
       brokenImages,
-      imageRule: 'broken URLs render the honest "Image unavailable" placeholder',
+      imageRule:
+        'dead seeded URLs are remapped to a verified local asset; other failures render the "Image unavailable" placeholder',
     },
     null,
     2

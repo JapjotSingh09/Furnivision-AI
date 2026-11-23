@@ -387,7 +387,9 @@ export const authService = {
       .from('profiles')
       .update(safeUpdates)
       .eq('id', authData.user.id)
-      .select('id, full_name, phone')
+      // phone is writable but not SELECT-granted to clients; privileged reads
+      // go through get_my_profile(). Requesting it here would fail with 42501.
+      .select('id, full_name, created_at')
       .maybeSingle();
 
     return {

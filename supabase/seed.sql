@@ -281,7 +281,7 @@ VALUES
         58900.00,
         'Solid Indian Rosewood & Brass Hinges',
         110, 195, 60,
-        'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=80',
+        'https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=900&q=80',
         'Saharanpur',
         'made_to_order',
         true

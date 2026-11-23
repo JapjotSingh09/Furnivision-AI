@@ -1,4 +1,4 @@
-import React, { Component } from 'react';
+import React, { Component, lazy } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthProvider';
@@ -6,14 +6,18 @@ import { WishlistProvider } from './context/WishlistProvider';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { MainLayout } from './layouts/MainLayout';
 import { Home } from './pages/Home';
-import { Explore } from './pages/Explore';
-import { ProductDetails } from './pages/ProductDetails';
-import { RoomStudio } from './pages/RoomStudio';
-import { AIAssistant } from './pages/AIAssistant';
-import { SellerDashboard } from './pages/SellerDashboard';
-import { Account } from './pages/Account';
-import { ResetPassword } from './pages/ResetPassword';
-import { Wishlist } from './pages/Wishlist';
+
+// Route-level code splitting: only the landing page ships in the main chunk;
+// every other page is fetched on navigation. Named exports are adapted to the
+// default export React.lazy requires.
+const Explore = lazy(() => import('./pages/Explore').then((m) => ({ default: m.Explore })));
+const ProductDetails = lazy(() => import('./pages/ProductDetails').then((m) => ({ default: m.ProductDetails })));
+const RoomStudio = lazy(() => import('./pages/RoomStudio').then((m) => ({ default: m.RoomStudio })));
+const AIAssistant = lazy(() => import('./pages/AIAssistant').then((m) => ({ default: m.AIAssistant })));
+const SellerDashboard = lazy(() => import('./pages/SellerDashboard').then((m) => ({ default: m.SellerDashboard })));
+const Account = lazy(() => import('./pages/Account').then((m) => ({ default: m.default })));
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ default: m.default })));
+const Wishlist = lazy(() => import('./pages/Wishlist').then((m) => ({ default: m.Wishlist })));
 
 interface ErrorBoundaryProps {
   children: ReactNode;
