@@ -1,283 +1,355 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { 
-  Bot, 
-  Sparkles, 
-  Send, 
-  ArrowLeft, 
-  ArrowRight,
-  Loader2
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bot, Layers2, Sparkles } from 'lucide-react';
+import {
+  ROOM_TYPES,
+  STYLE_OPTIONS,
+  type RecommendationRequest,
+  type RecommendationResponse,
+} from '../../supabase/functions/furnivision-ai/contracts.ts';
+import { AiNotice } from '../components/AiNotice';
+import { DataEmpty, DataSkeleton } from '../components/DataStates';
+import { RecommendationCard } from '../components/RecommendationCard';
+import { useAuth } from '../hooks/useAuth';
+import { AUTH_REQUIRED_EVENT } from '../lib/authEvents';
+import {
+  AiInvalidRequestError,
+  AiNotConfiguredError,
+  AiProviderError,
+  AiUnavailableError,
+  aiService,
+} from '../services/aiService';
 import { productService } from '../services/productService';
-import { applyImageFallback } from '../lib/productImage';
-import type { Product } from '../types';
+import type { Category, Product } from '../types';
 
-interface Message {
-  sender: 'ai' | 'user';
-  text: string;
-  recommendedIds?: string[];
+const initialForm: RecommendationRequest = {
+  roomType: 'Living room',
+  category: '',
+  budget: 60000,
+  style: 'Warm Minimalist',
+  notes: '',
+  limit: 6,
+};
+
+interface ExampleBrief {
+  label: string;
+  values: Partial<RecommendationRequest>;
 }
 
-export const AIAssistant: React.FC = () => {
-  const [catalog, setCatalog] = useState<Product[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      sender: 'ai',
-      text: 'Namaste! I am your FurniVision AI Interior Stylist. Tell me your room type, dimensions, budget, or preferred aesthetic (like Scandinavian, Warm Minimalist, or Royal Sheesham), and I will curate perfect handcrafted pieces from local artisans.'
-    }
-  ]);
-  const [inputPrompt, setInputPrompt] = useState('');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+const examples: ExampleBrief[] = [
+  {
+    label: 'Warm minimalist living room · ₹80k',
+    values: { roomType: 'Living room', style: 'Warm Minimalist', budget: 80000, category: 'Sofas & Couches', notes: 'Low seating, light walls and a calm, uncluttered feel.' },
+  },
+  {
+    label: 'Solid wood bedroom · ₹60k',
+    values: { roomType: 'Bedroom', style: 'Royal Heritage', budget: 60000, category: 'Beds & Bedroom', notes: 'King bed with a warm natural finish.' },
+  },
+  {
+    label: 'Dining set for six · ₹75k',
+    values: { roomType: 'Dining room', style: 'Scandinavian', budget: 75000, category: 'Dining Furniture', notes: 'Compact six-seater for an apartment.' },
+  },
+  {
+    label: 'Accent seating · ₹30k',
+    values: { roomType: 'Home office', style: 'Contemporary', budget: 30000, category: 'Chairs & Seating', notes: 'One comfortable statement armchair.' },
+  },
+];
 
-  // Avoid setting state after this page has been unmounted mid-reply.
-  useEffect(
-    () => () => {
-      if (replyTimer.current) clearTimeout(replyTimer.current);
-    },
-    []
-  );
+type Status = 'idle' | 'loading' | 'success' | 'error';
+
+export const AIAssistant: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [form, setForm] = useState<RecommendationRequest>(initialForm);
+  const [status, setStatus] = useState<Status>('idle');
+  const [result, setResult] = useState<RecommendationResponse | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [notice, setNotice] = useState<{ variant: 'config' | 'error'; title: string; message: string } | null>(null);
 
   useEffect(() => {
-    let isMounted = true;
-    const loadCatalog = async () => {
-      setCatalogLoading(true);
-      setCatalogError(null);
-      try {
-        const prods = await productService.getProducts();
-        if (isMounted) {
-          setCatalog(prods);
-          // Set initial recommendations to real catalogue products.
-          if (prods.length >= 2) {
-            setMessages([
-              {
-                sender: 'ai',
-                text: 'Namaste! I am your FurniVision AI Interior Stylist. Tell me your room type, dimensions, budget, or preferred aesthetic (like Scandinavian, Warm Minimalist, or Royal Sheesham), and I will curate perfect handcrafted pieces from local artisans.',
-                recommendedIds: [prods[0].id, prods[2]?.id || prods[1].id]
-              }
-            ]);
-          }
-        }
-      } catch (err) {
-        console.error('AI assistant load error:', err);
-        if (isMounted) {
-          setCatalogError(err instanceof Error ? err.message : 'Failed to load the live catalogue.');
-        }
-      } finally {
-        if (isMounted) setCatalogLoading(false);
-      }
-    };
-    loadCatalog();
+    let active = true;
+    productService
+      .getCategories()
+      .then((items) => {
+        if (active) setCategories(items);
+      })
+      .catch((err) => console.error('Could not load categories for the stylist:', err));
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, []);
 
-  const samplePrompts = [
-    'Recommend a warm minimalist living room set under ₹80,000',
-    'I need a solid wood king bed with matching nightstands for a 12x14 bedroom',
-    'Best durable dining table for a modern apartment',
-    'Curved ivory bouclé seating with brass accents'
-  ];
-
-  const handleSend = (text: string) => {
-    if (!text.trim()) return;
-
-    const userMsg: Message = { sender: 'user', text };
-    setMessages((prev) => [...prev, userMsg]);
-    setInputPrompt('');
-    setIsAnalyzing(true);
-
-    replyTimer.current = setTimeout(() => {
-      let recommended: string[] = [];
-      let replyText = `Based on your request, I analyzed authentic creations from our regional craftsman partners. Here are pieces that perfectly align with your proportions and budget constraints:`;
-
-      if (text.toLowerCase().includes('bed') || text.toLowerCase().includes('bedroom')) {
-        const beds = catalog.filter((p) => p.category.toLowerCase().includes('bed') || p.category.toLowerCase().includes('mattress'));
-        recommended = beds.slice(0, 2).map((b) => b.id);
-        replyText = 'For a serene, enduring bedroom, these handcrafted pieces from our verified workshops are a strong match:';
-      } else if (text.toLowerCase().includes('dining')) {
-        const dinings = catalog.filter((p) => p.category.toLowerCase().includes('dining') || p.category.toLowerCase().includes('chair'));
-        recommended = dinings.slice(0, 2).map((d) => d.id);
-        replyText = 'Here are handcrafted dining and seating pieces from our verified workshops:';
-      } else {
-        const sofas = catalog.filter((p) => p.category.toLowerCase().includes('sofa') || p.category.toLowerCase().includes('living'));
-        recommended = sofas.slice(0, 2).map((s) => s.id);
-      }
-
-      if (recommended.length === 0 && catalog.length > 0) {
-        recommended = [catalog[0].id, catalog[1]?.id || catalog[0].id];
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          sender: 'ai',
-          text: replyText,
-          recommendedIds: recommended
-        }
-      ]);
-      setIsAnalyzing(false);
-    }, 700);
+  const update = <K extends keyof RecommendationRequest>(key: K, value: RecommendationRequest[K]) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
   };
+
+  const askAi = async () => {
+    if (!isAuthenticated) {
+      window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT, { detail: { reason: 'ai-requires-auth' } }));
+      return;
+    }
+
+    setStatus('loading');
+    setNotice(null);
+    setResult(null);
+    setProducts([]);
+
+    try {
+      const response = await aiService.recommend(form);
+      // Resolve ids to real, RLS-visible catalogue rows. Nothing is rendered
+      // unless it exists in the database at this moment.
+      const matched = await productService.getProductsByIds(response.items.map((item) => item.productId));
+      setResult(response);
+      setProducts(matched);
+      setStatus('success');
+    } catch (err) {
+      if (err instanceof AiNotConfiguredError || err instanceof AiUnavailableError) {
+        setNotice({
+          variant: 'config',
+          title: 'AI styling is not configured yet',
+          message: err.message,
+        });
+      } else if (err instanceof AiProviderError || err instanceof AiInvalidRequestError) {
+        setNotice({ variant: 'error', title: 'Could not complete this request', message: err.message });
+      } else {
+        setNotice({
+          variant: 'error',
+          title: 'Something went wrong',
+          message: err instanceof Error ? err.message : 'Unexpected AI service error.',
+        });
+      }
+      setStatus('error');
+    }
+  };
+
+  const reasons = new Map((result?.items ?? []).map((item) => [item.productId, item.reason]));
 
   return (
     <div className="py-10 bg-[#F7F5F0] min-h-screen">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        
-        {/* Header */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-8">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#777777] hover:text-[#354B3A] mb-4 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Home</span>
+            Back to Home
           </Link>
-
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[#354B3A] text-white flex items-center justify-center shadow-xs">
               <Bot className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="font-serif text-3xl font-bold text-[#252525]">
-                FurniVision AI Assistant
-              </h1>
+              <h1 className="font-serif text-3xl font-bold text-[#252525]">AI Furniture Stylist</h1>
               <p className="text-sm text-[#777777]">
-                Intelligent budget matching, dimensions calculation, and style discovery
+                Describe your room — we match it to real pieces from the live FurniVision catalogue.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Live catalogue status */}
-        {catalogLoading && (
-          <div className="mb-4 flex items-center gap-2 text-xs text-[#777777]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#354B3A]" />
-            <span>Loading live furniture catalogue…</span>
-          </div>
-        )}
-        {catalogError && (
-          <div
-            className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs"
-            role="alert"
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Brief form */}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void askAi();
+            }}
+            className="lg:col-span-5 bg-white rounded-3xl border border-[#E5E1D8] shadow-xs p-6 sm:p-7 space-y-5"
           >
-            Live catalogue unavailable ({catalogError}). Recommendations will be limited until the connection is restored.
-          </div>
-        )}
+            <div className="flex items-center gap-2 pb-1">
+              <Sparkles className="w-4 h-4 text-[#C47C58]" />
+              <h2 className="font-serif text-lg font-semibold text-[#252525]">Your room brief</h2>
+            </div>
 
-        {/* Chat Container */}
-        <div className="bg-white rounded-3xl border border-[#E5E1D8] shadow-sm overflow-hidden flex flex-col h-[650px]">
-          
-          {/* Messages scroll area */}
-          <div className="flex-1 p-6 overflow-y-auto space-y-6">
-            {messages.map((msg, index) => (
-              <div
-                key={index}
-                className={`flex gap-3 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+            <div>
+              <label htmlFor="room-type" className="block text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-2">
+                Room type
+              </label>
+              <select
+                id="room-type"
+                value={form.roomType}
+                onChange={(event) => update('roomType', event.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E5E1D8] text-sm text-[#252525] focus:outline-none focus:border-[#354B3A]"
               >
-                {msg.sender === 'ai' && (
-                  <div className="w-9 h-9 rounded-xl bg-[#354B3A] text-white flex items-center justify-center shrink-0">
-                    <Sparkles className="w-4 h-4 text-[#C47C58]" />
+                {ROOM_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="category" className="block text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-2">
+                Preferred furniture category
+              </label>
+              <input
+                id="category"
+                list="ai-category-options"
+                value={form.category}
+                onChange={(event) => update('category', event.target.value)}
+                placeholder="Any category"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E5E1D8] text-sm text-[#252525] focus:outline-none focus:border-[#354B3A]"
+              />
+              <datalist id="ai-category-options">
+                {categories.map((category) => <option key={category.id} value={category.name} />)}
+              </datalist>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="budget" className="block text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-2">
+                  Approximate budget (₹)
+                </label>
+                <input
+                  id="budget"
+                  type="number"
+                  min={1}
+                  step={1000}
+                  value={form.budget ?? ''}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    update('budget', raw === '' ? null : Number(raw));
+                  }}
+                  placeholder="No limit"
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E5E1D8] text-sm text-[#252525] focus:outline-none focus:border-[#354B3A]"
+                />
+              </div>
+              <div>
+                <label htmlFor="style" className="block text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-2">
+                  Style
+                </label>
+                <select
+                  id="style"
+                  value={form.style}
+                  onChange={(event) => update('style', event.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E5E1D8] text-sm text-[#252525] focus:outline-none focus:border-[#354B3A]"
+                >
+                  {STYLE_OPTIONS.map((style) => <option key={style} value={style}>{style}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="notes" className="block text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-2">
+                Anything else? <span className="normal-case tracking-normal text-[#999999]">(optional)</span>
+              </label>
+              <textarea
+                id="notes"
+                rows={3}
+                maxLength={500}
+                value={form.notes}
+                onChange={(event) => update('notes', event.target.value)}
+                placeholder="Room size, existing pieces, must-haves, materials you like…"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E5E1D8] text-sm text-[#252525] resize-none focus:outline-none focus:border-[#354B3A]"
+              />
+              <p className="mt-1 text-right text-[10px] text-[#999999]">{form.notes.length}/500</p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={status === 'loading'}
+              className="w-full py-3 rounded-xl bg-[#354B3A] text-white text-sm font-semibold hover:bg-[#2B3D2F] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              {status === 'loading' ? 'Finding your pieces…' : 'Find my matches'}
+            </button>
+            {!isAuthenticated && (
+              <p className="text-[11px] text-[#777777] text-center -mt-2">
+                Sign in to run AI recommendations. Browsing stays public.
+              </p>
+            )}
+          </form>
+
+          {/* Results */}
+          <div className="lg:col-span-7 space-y-5">
+            <div className="rounded-2xl bg-white border border-[#E5E1D8] shadow-xs p-4 sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#777777] mb-3">
+                Try an example brief
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {examples.map((example) => (
+                  <button
+                    key={example.label}
+                    type="button"
+                    onClick={() => {
+                      setForm((previous) => ({ ...previous, ...example.values }));
+                      setStatus('idle');
+                      setNotice(null);
+                    }}
+                    className="text-xs px-3 py-1.5 rounded-full bg-[#F7F5F0] border border-[#E5E1D8] text-[#3D3D3D] hover:border-[#354B3A] hover:text-[#354B3A] transition-colors cursor-pointer"
+                  >
+                    {example.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {notice && (
+              <AiNotice
+                variant={notice.variant}
+                title={notice.title}
+                message={notice.message}
+                onRetry={() => void askAi()}
+              />
+            )}
+
+            {status === 'loading' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 text-xs text-[#777777]">
+                  <Sparkles className="w-4 h-4 animate-pulse text-[#C47C58]" />
+                  AI is comparing your brief with the live catalogue…
+                </div>
+                <DataSkeleton count={3} />
+              </div>
+            )}
+
+            {status === 'idle' && !notice && (
+              <DataEmpty
+                title="Your curated pieces will appear here"
+                message="Fill in the brief and the stylist will explain why each real catalogue piece fits your room."
+              />
+            )}
+
+            {status === 'success' && result && (
+              <div className="space-y-5">
+                <div className="rounded-2xl bg-[#EBF0EC] border border-[#354B3A]/10 p-5">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Sparkles className="w-4 h-4 text-[#354B3A]" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#354B3A]">
+                      AI summary · {result.model}
+                    </span>
                   </div>
+                  <p className="text-sm text-[#252525] leading-relaxed">{result.summary}</p>
+                </div>
+
+                {products.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    {products.map((product, index) => (
+                      <RecommendationCard
+                        key={product.id}
+                        product={product}
+                        rank={index + 1}
+                        reason={reasons.get(product.id)}
+                        onPreview={(item) => navigate(`/room-studio?item=${encodeURIComponent(item.id)}`)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <DataEmpty
+                    title="No matching pieces right now"
+                    message={result.summary || 'No live catalogue product matched this brief. Try a broader category, a different style or a higher budget.'}
+                    actionLabel="Browse the full catalogue"
+                    onAction={() => navigate('/explore')}
+                  />
                 )}
 
-                <div className={`max-w-2xl rounded-2xl p-4 text-sm ${
-                  msg.sender === 'user'
-                    ? 'bg-[#354B3A] text-white rounded-tr-xs'
-                    : 'bg-[#F7F5F0] text-[#252525] rounded-tl-xs border border-[#E5E1D8]'
-                }`}>
-                  <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
-
-                  {/* Recommended Products Attachment */}
-                  {msg.recommendedIds && msg.recommendedIds.length > 0 && (
-                    <div className="mt-4 pt-3 border-t border-[#E5E1D8] grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {msg.recommendedIds.map((id) => {
-                        const product = catalog.find((p) => p.id === id);
-                        if (!product) return null;
-                        return (
-                          <Link
-                            key={product.id}
-                            to={`/product/${product.id}`}
-                            className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E1D8] hover:border-[#354B3A] transition-all group"
-                          >
-                            <img
-                              src={product.image}
-                              alt={product.name}
-                              onError={(e) => applyImageFallback(e.currentTarget)}
-                              className="w-14 h-14 rounded-lg object-cover shrink-0"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <h5 className="font-serif text-xs font-semibold text-[#252525] truncate group-hover:text-[#354B3A]">
-                                {product.name}
-                              </h5>
-                              <p className="text-[11px] text-[#777777]">{product.manufacturer}</p>
-                              <span className="text-xs font-bold text-[#354B3A]">
-                                ₹{product.price.toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            <ArrowRight className="w-4 h-4 text-[#777777] group-hover:text-[#354B3A] group-hover:translate-x-0.5 transition-transform shrink-0" />
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-
-            {isAnalyzing && (
-              <div className="flex gap-3 items-center text-xs text-[#777777]">
-                <div className="w-8 h-8 rounded-xl bg-[#354B3A]/10 text-[#354B3A] flex items-center justify-center animate-pulse">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <span>Analyzing catalogue, checking spatial fit & calculating artisan prices...</span>
+                <p className="text-[11px] text-[#999999] leading-relaxed flex gap-2">
+                  <Layers2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  The AI explains the match only. Names, photographs, prices, materials and
+                  availability come directly from FurniVision's live database — no product is invented.
+                </p>
               </div>
             )}
           </div>
-
-          {/* Quick suggestions */}
-          <div className="px-6 py-2.5 bg-[#FAF9F6] border-t border-[#E5E1D8] flex items-center gap-2 overflow-x-auto scrollbar-none">
-            <span className="text-[11px] text-[#777777] whitespace-nowrap">Try asking:</span>
-            {samplePrompts.map((prompt, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => handleSend(prompt)}
-                className="text-xs px-3 py-1 rounded-full bg-white border border-[#E5E1D8] text-[#252525] hover:border-[#354B3A] hover:bg-[#354B3A] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          {/* Input Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSend(inputPrompt);
-            }}
-            className="p-4 bg-white border-t border-[#E5E1D8] flex items-center gap-3"
-          >
-            <input
-              type="text"
-              value={inputPrompt}
-              onChange={(e) => setInputPrompt(e.target.value)}
-              placeholder="E.g., I have a 12x15 living room, budget of ₹70k, prefer teakwood furniture..."
-              className="flex-1 px-4 py-3 rounded-xl bg-[#F7F5F0] border border-[#E5E1D8] text-sm text-[#252525] focus:outline-none focus:border-[#354B3A]"
-            />
-            <button
-              type="submit"
-              disabled={!inputPrompt.trim() || isAnalyzing}
-              className="px-6 py-3 rounded-xl bg-[#354B3A] text-white font-medium text-sm hover:bg-[#2B3D2F] disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              <span>Send</span>
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
-
         </div>
       </div>
     </div>

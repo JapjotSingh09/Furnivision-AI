@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { extensionForMime, validateRoomImageFile } from '../lib/fileValidation';
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -184,6 +185,67 @@ export const storageService = {
       .from('verification-documents')
       .remove([path]);
 
+    return { error: error ? error.message : null };
+  },
+
+  // ---------------------------------------------------------------------------
+  // Phase 4: private room photographs
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Uploads a room photograph to the PRIVATE 'room-images' bucket.
+   * Objects live under the signed-in user's id so the bucket RLS policies can
+   * enforce ownership. A public URL is deliberately never produced; the
+   * returned preview URL is a local browser object URL for this session only.
+   */
+  async uploadRoomImage(
+    file: File,
+    userId: string
+  ): Promise<{ path: string | null; previewUrl: string | null; error: string | null }> {
+    const validation = validateRoomImageFile(file);
+    if (!validation.valid) {
+      return { path: null, previewUrl: null, error: validation.error || 'Invalid image file' };
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    if (!isSupabaseConfigured()) {
+      return { path: null, previewUrl, error: null };
+    }
+
+    const fileName = `${userId}/${Date.now()}-${Math.random().toString(36).substring(2)}.${extensionForMime(file.type)}`;
+    const { error } = await supabase.storage
+      .from('room-images')
+      .upload(fileName, file, { cacheControl: '3600', upsert: false });
+
+    if (error) return { path: null, previewUrl, error: error.message };
+    // The original is preserved as an immutable object; overlays never modify it.
+    return { path: fileName, previewUrl, error: null };
+  },
+
+  /**
+   * Short-lived signed URL for a private room image. Omit in the normal flow —
+   * the local object URL is enough for preview and avoids handing out URLs.
+   * Used only when a saved image must be restored within the same session.
+   */
+  async createRoomImageSignedUrl(
+    path: string,
+    expiresInSeconds = 120
+  ): Promise<{ signedUrl: string | null; error: string | null }> {
+    if (!isSupabaseConfigured()) return { signedUrl: null, error: 'Storage is not configured.' };
+
+    const { data, error } = await supabase.storage
+      .from('room-images')
+      .createSignedUrl(path, expiresInSeconds);
+
+    if (error) return { signedUrl: null, error: error.message };
+    return { signedUrl: data.signedUrl, error: null };
+  },
+
+  /** Removes a room photograph the current user owns (RLS enforces ownership). */
+  async deleteRoomImage(path: string): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured()) return { error: 'Storage is not configured.' };
+
+    const { error } = await supabase.storage.from('room-images').remove([path]);
     return { error: error ? error.message : null };
   },
 };

@@ -92,7 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({ wishlistCount = 0 }) => {
   const navLinks = [
     { name: 'Home', path: '/' },
     { name: 'Explore', path: '/explore' },
-    { name: 'Room Studio', path: '/room-studio', badge: 'AR' },
+    { name: 'Room Studio', path: '/room-studio', badge: 'AI' },
     { name: 'AI Assistant', path: '/ai-assistant', badge: 'New' },
     { name: 'For Manufacturers', path: '/seller' },
   ];

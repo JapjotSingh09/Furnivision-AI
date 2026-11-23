@@ -60,6 +60,35 @@ interface DataEmptyProps {
   className?: string;
 }
 
+interface DataSkeletonProps {
+  count?: number;
+  className?: string;
+}
+
+/** Card-shaped loading placeholders for recommendation / product grids. */
+export const DataSkeleton: React.FC<DataSkeletonProps> = ({ count = 3, className = '' }) => (
+  <div
+    className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 ${className}`}
+    aria-label="Loading results"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, index) => (
+      <div
+        key={index}
+        className="rounded-2xl bg-white border border-[#E5E1D8] overflow-hidden animate-pulse"
+      >
+        <div className="aspect-[4/3] bg-[#ECE8E0]" />
+        <div className="p-5 space-y-3">
+          <div className="h-3 w-1/3 rounded bg-[#ECE8E0]" />
+          <div className="h-4 w-2/3 rounded bg-[#ECE8E0]" />
+          <div className="h-3 w-full rounded bg-[#ECE8E0]" />
+          <div className="h-6 w-1/4 rounded bg-[#ECE8E0]" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
 /** Shared empty state. */
 export const DataEmpty: React.FC<DataEmptyProps> = ({
   title = 'Nothing here yet',

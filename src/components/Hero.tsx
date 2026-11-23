@@ -85,10 +85,10 @@ export const Hero: React.FC = () => {
                 {/* Subtle vignette gradient for editorial feel */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/10 pointer-events-none" />
 
-                {/* Floating AR / Fit Badge */}
+                {/* Studio teaser — no fabricated fit score */}
                 <div className="absolute top-5 right-5 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/40 shadow-sm flex items-center gap-2 text-xs font-semibold text-[#252525]">
                   <Sparkles className="w-3.5 h-3.5 text-[#C47C58]" />
-                  <span>AI Room Fit: 98% Match</span>
+                  <span>Preview in your room</span>
                 </div>
 
                 {/* Bottom Overlay Info Pill */}
@@ -110,7 +110,7 @@ export const Hero: React.FC = () => {
                     to="/room-studio"
                     className="shrink-0 px-3.5 py-2 rounded-lg bg-[#354B3A] text-white text-xs font-medium hover:bg-[#2B3D2F] transition-colors"
                   >
-                    View in 3D
+                    Preview in Room
                   </Link>
                 </div>
               </div>
