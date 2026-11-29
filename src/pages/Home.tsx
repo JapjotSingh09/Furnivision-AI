@@ -12,6 +12,7 @@ import {
   Bot
 } from 'lucide-react';
 import { Hero } from '../components/Hero';
+import { AIRecommendationShowcase } from '../components/AIRecommendationShowcase';
 import { CategoryCard } from '../components/CategoryCard';
 import { ProductCard } from '../components/ProductCard';
 import { ManufacturerCard } from '../components/ManufacturerCard';
@@ -38,7 +39,7 @@ export const Home: React.FC = () => {
       try {
         const [cats, prods, mfrs] = await Promise.all([
           productService.getCategories(),
-          productService.getTrendingProducts(6),
+          productService.getTrendingProducts(12),
           manufacturerService.getManufacturers(),
         ]);
         if (isMounted) {
@@ -145,7 +146,7 @@ export const Home: React.FC = () => {
             <DataEmpty title="No trending pieces yet" message="Check back soon for new handcrafted arrivals." />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              {trendingProducts.map((product) => (
+              {trendingProducts.slice(0, 6).map((product) => (
                 <ProductCard
                   key={product.id}
                   product={product}
@@ -261,172 +262,81 @@ export const Home: React.FC = () => {
 
       {/* SECTION 6: AI-Powered Experience */}
       <section className="py-16 sm:py-24 bg-[#354B3A] text-white relative overflow-hidden">
-        {/* Subtle decorative background circles */}
+        {/* Decorative greenery / terracotta glow */}
         <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 rounded-full bg-white/5 pointer-events-none blur-3xl" />
         <div className="absolute bottom-0 left-0 -ml-24 -mb-24 w-96 h-96 rounded-full bg-[#C47C58]/10 pointer-events-none blur-3xl" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
             {/* Left copy */}
-            <div className="lg:col-span-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-[#FAF1EC] text-xs font-bold uppercase tracking-widest mb-6">
+            <div className="lg:col-span-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-[#FAF1EC] text-[11px] font-bold uppercase tracking-[0.18em] mb-6">
                 <Sparkles className="w-3.5 h-3.5 text-[#C47C58]" />
-                <span>INTELLIGENT INTERIOR ASSISTANT</span>
+                <span>Intelligent interior discovery</span>
               </div>
 
-              <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-medium tracking-tight text-white leading-tight mb-6">
+              <h2 className="font-serif text-3xl sm:text-4xl lg:text-[44px] leading-tight font-medium tracking-tight text-white mb-5">
                 Meet Your AI Furniture Assistant
               </h2>
 
-              <p className="text-emerald-100/85 text-lg leading-relaxed mb-8">
-                Tell us your budget, room dimensions and preferred style. Let AI help you discover furniture that matches your needs.
+              <p className="text-emerald-100/85 text-base sm:text-lg leading-relaxed mb-8 max-w-xl">
+                Describe your room, style and budget in plain language. FurniVision AI turns it into a
+                structured brief, then recommends pieces from the live catalogue — with the exact budget
+                you asked for.
               </p>
 
-              {/* Three small feature highlights */}
-              <div className="space-y-4 mb-8">
-                <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-[#FAF1EC]">
+              <div className="space-y-3 mb-8">
+                <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                  <span className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
                     <Sparkles className="w-4 h-4 text-[#C47C58]" />
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="font-semibold text-white text-base">
-                      Personalized Recommendations
-                    </h4>
+                    <h4 className="font-semibold text-white text-sm">Intent-aware recommendations</h4>
                     <p className="text-xs text-emerald-100/70 mt-0.5">
-                      Analyzes your aesthetic taste, lighting conditions, and existing decor to curate matching items.
+                      Gemini extracts room, category, material and style from your own words.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-[#FAF1EC]">
+                <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                  <span className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
                     <IndianRupee className="w-4 h-4 text-[#C47C58]" />
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="font-semibold text-white text-base">
-                      Budget-Based Suggestions
-                    </h4>
+                    <h4 className="font-semibold text-white text-sm">Your budget, applied exactly</h4>
                     <p className="text-xs text-emerald-100/70 mt-0.5">
-                      Tailors full room bundles within your exact financial target without compromising on wood quality.
+                      A budget in your prompt overrides the default filter, and the applied ceiling is shown to you.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                  <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-[#FAF1EC]">
+                <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                  <span className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
                     <Ruler className="w-4 h-4 text-[#C47C58]" />
-                  </div>
+                  </span>
                   <div>
-                    <h4 className="font-semibold text-white text-base">
-                      Smart Furniture Fit Assistance
-                    </h4>
+                    <h4 className="font-semibold text-white text-sm">Room-aware, catalogue-grounded</h4>
                     <p className="text-xs text-emerald-100/70 mt-0.5">
-                      Calculates clearance paths, walking radius, and doorway fit before placing your order.
+                      Product names, images, prices and availability always come from the database.
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* CTA Button */}
               <Link
                 to="/ai-assistant"
-                className="inline-flex items-center gap-3 px-8 py-4 rounded-xl bg-[#FAF1EC] text-[#252525] font-semibold text-base hover:bg-white transition-all duration-300 shadow-md group"
+                className="inline-flex items-center gap-3 px-7 py-3.5 rounded-xl bg-[#FAF1EC] text-[#252525] font-semibold text-sm hover:bg-white transition-colors shadow-md group"
               >
-                <Bot className="w-5 h-5 text-[#354B3A]" />
-                <span>Explore AI Assistant</span>
+                <Bot className="w-4 h-4 text-[#354B3A]" />
+                Explore AI Recommendations
                 <ArrowRight className="w-4 h-4 text-[#C47C58] transition-transform group-hover:translate-x-1" />
               </Link>
             </div>
 
-            {/* Right: AI Visual Illustration / Interactive Mock Card */}
-            <div className="lg:col-span-6">
-              <div className="relative rounded-3xl bg-[#27372B] border border-white/15 p-6 sm:p-8 shadow-2xl">
-                {/* Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-white/10">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#C47C58] flex items-center justify-center text-white">
-                      <Sparkles className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-white">FurniVision AI Engine</div>
-                      <div className="text-xs text-emerald-200/60">Spatial & Aesthetic Simulation</div>
-                    </div>
-                  </div>
-                  <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-mono">
-                    Live Analyzer
-                  </span>
-                </div>
-
-                {/* Mock Prompt / Parameters */}
-                <div className="mt-6 space-y-4">
-                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs">
-                    <span className="text-[#C47C58] font-bold uppercase tracking-wider block mb-1">
-                      User Scenario
-                    </span>
-                    <p className="text-white/90 italic">
-                      "I have a 14x16 ft living room with warm wooden floors and a budget of ₹85,000. Recommend a statement sofa and coffee table with clean lines."
-                    </p>
-                  </div>
-
-                  {/* AI Computed Fit Metric Cards */}
-                  <div className="grid grid-cols-3 gap-3 text-center">
-                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                      <div className="text-[10px] text-emerald-200/70 uppercase">Space Match</div>
-                      <div className="text-lg font-bold text-white mt-1">96.4%</div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                      <div className="text-[10px] text-emerald-200/70 uppercase">Total Budget</div>
-                      <div className="text-lg font-bold text-[#C47C58] mt-1">₹69,199</div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                      <div className="text-[10px] text-emerald-200/70 uppercase">Clearance</div>
-                      <div className="text-lg font-bold text-white mt-1">42 inches</div>
-                    </div>
-                  </div>
-
-                  {/* AI Suggested Pair Card */}
-                  <div className="p-4 rounded-2xl bg-white/10 border border-white/15 flex items-center gap-4">
-                    <img
-                      src="https://images.unsplash.com/photo-1493663284031-b7e3aefcae8e?auto=format&fit=crop&w=300&q=80"
-                      alt="Recommended Bouclé Sofa"
-                      className="w-16 h-16 rounded-xl object-cover shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold text-[#C47C58] bg-[#C47C58]/20 px-2 py-0.5 rounded">
-                          Top Match
-                        </span>
-                        <span className="text-xs text-white/70">Living Space</span>
-                      </div>
-                      <div className="text-sm font-semibold text-white truncate mt-0.5">
-                        Aura Bouclé Sofa + Kanso Teak Table
-                      </div>
-                      <div className="text-xs text-emerald-200/80 mt-1">
-                        Saved ₹15,800 under your ceiling
-                      </div>
-                    </div>
-                    <Link
-                      to="/ai-assistant"
-                      className="shrink-0 p-2 rounded-xl bg-white/10 text-white hover:bg-white hover:text-[#252525] transition-colors"
-                      aria-label="View AI Suggestion"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Footer bar */}
-                <div className="mt-6 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-emerald-200/60">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    Model: FurniSpatial Vision Engine v2.4
-                  </span>
-                  <span>Zero Guesswork</span>
-                </div>
-              </div>
+            {/* Right: catalogue-grounded sample showcase */}
+            <div className="lg:col-span-7">
+              <AIRecommendationShowcase products={trendingProducts} loading={loading} />
             </div>
-
           </div>
         </div>
       </section>

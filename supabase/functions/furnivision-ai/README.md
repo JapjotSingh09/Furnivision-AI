@@ -53,6 +53,14 @@ existing tables, grants, roles or policies.
 
 - Recommendations are restricted to product ids returned by a live catalog
   query inside the same request. Invented ids are discarded.
+- Budget precedence is deterministic: a manually edited budget filter wins;
+  otherwise an explicit budget extracted from the natural-language prompt wins
+  over an untouched default filter. The resolved ceiling is pushed into the
+  catalog query (`.lte('price', ...)`), applied again after mapping, and
+  returned as `effectiveBudget` + `budgetSource` so the browser can display the
+  exact same value that was used for filtering and ranking.
+- Exact boundaries are inclusive: ₹20,000, ₹60,000, ₹85,000 and ₹1,00,000 are
+  all valid. Negative, malformed and unsupported amounts are rejected.
 - Room images are resolved through `createSignedUrl` on the private bucket;
   because RLS applies, another customer's path cannot be analysed.
 - If `AI_API_KEY` is absent the function returns HTTP 503 with

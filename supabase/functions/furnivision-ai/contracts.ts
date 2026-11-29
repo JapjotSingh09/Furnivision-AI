@@ -33,6 +33,13 @@ export const MAX_PROMPT_LENGTH = 1000;
 export const MAX_BUDGET_INR = 100_000_000;
 export const MAX_RECOMMENDATIONS = 8;
 
+/**
+ * Where the budget actually applied by the recommendation engine came from.
+ * The browser displays this alongside the effective budget so a default
+ * filter can never be mistaken for the user's own ceiling.
+ */
+export type BudgetSource = 'manual_filter' | 'prompt' | 'default_filter' | 'none';
+
 export interface ExtractedDimensions {
   length?: number | null;
   width?: number | null;
@@ -68,6 +75,12 @@ export interface RecommendationRequest {
   category?: string;
   /** INR, or null when the visitor did not specify a budget. */
   budget?: number | null;
+  /**
+   * True only when the visitor explicitly edited the budget filter.
+   * An untouched (default) budget must never override a budget stated in the
+   * natural-language prompt. Defaults to false when omitted.
+   */
+  budgetTouched?: boolean;
   style?: string;
   material?: string;
   notes?: string;
@@ -139,6 +152,10 @@ export interface RecommendationResponse {
   summary: string;
   model: string;
   extractedIntent?: ExtractedIntent;
+  /** The exact ceiling used for filtering and ranking; null means no ceiling. */
+  effectiveBudget?: number | null;
+  /** Provenance of effectiveBudget, for transparent UI reporting. */
+  budgetSource?: BudgetSource;
 }
 
 export interface ComparisonRequest {
@@ -217,8 +234,105 @@ export function parseBudget(value: unknown): number | null {
 
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null;
   const amount = Number(raw);
+  // Inclusive bounds: exactly 20,000 / 60,000 / 85,000 are all valid.
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_BUDGET_INR) return null;
   return Math.round(amount);
+}
+
+/** Formats an INR amount with Indian digit grouping (₹1,00,000). */
+export function formatINR(value: number): string {
+  return `₹${Math.round(value).toLocaleString('en-IN')}`;
+}
+
+/**
+ * Rule-based budget extraction used when the LLM is unavailable.
+ *
+ * Only currency markers (₹/Rs/INR), explicit budget cues ("under", "maximum",
+ * "budget of", "up to"...) or Indian magnitude words (k/lakh/crore) count.
+ * A plain number such as the "14" in "14x16 ft" is therefore never mistaken
+ * for a budget.
+ */
+export function extractBudgetFromText(text: string): number | null {
+  const source = sanitizeText(text, MAX_PROMPT_LENGTH * 2);
+  const number = '([0-9][0-9,]*(?:\\.\\d{1,2})?)';
+  const currency = '(?:₹|rs\\.?|inr|rupees?)';
+  const cue =
+    '(?:under|below|within|less\\s+than|at\\s+most|upto|up\\s+to|budget(?:\\s+of)?|max(?:imum)?|ceiling|cap(?:ped)?\\s+at)';
+
+  const patterns = [
+    { re: new RegExp(`${cue}?\\s*${currency}\\s*${number}\\s*(lakh|lac|crore|k)?`, 'gi'), priority: 3 },
+    { re: new RegExp(`${cue}\\s*(?:of\\s+)?${number}\\s*(lakh|lac|crore|k)?`, 'gi'), priority: 2 },
+    { re: new RegExp(`\\b${number}\\s*(lakh|lac|crore|k)\\b`, 'gi'), priority: 1 },
+  ];
+
+  let best: { amount: number; priority: number; index: number } | null = null;
+  for (const { re, priority } of patterns) {
+    for (const match of source.matchAll(re)) {
+      let amount = parseBudget(match[1]);
+      if (amount === null) continue;
+
+      const unit = (match[2] || '').toLowerCase();
+      if (unit === 'k') amount *= 1_000;
+      else if (unit === 'lakh' || unit === 'lac') amount *= 100_000;
+      else if (unit === 'crore') amount *= 10_000_000;
+      amount = parseBudget(amount);
+      if (amount === null) continue;
+
+      const index = match.index ?? 0;
+      if (
+        !best ||
+        priority > best.priority ||
+        (priority === best.priority && index > best.index)
+      ) {
+        best = { amount, priority, index };
+      }
+    }
+  }
+  return best?.amount ?? null;
+}
+
+/**
+ * Deterministic budget precedence, shared by the browser and the Edge Function.
+ *
+ * 1. A budget the visitor explicitly edited in the filter wins.
+ * 2. Otherwise an explicit natural-language budget wins (an untouched default
+ *    filter is ignored).
+ * 3. Otherwise an untouched filter/default ceiling is used.
+ * 4. Otherwise there is no ceiling.
+ */
+export function resolveBudgetPrecedence(input: {
+  promptBudget?: number | null;
+  filterBudget?: number | null;
+  filterTouched?: boolean;
+  defaultBudget?: number | null;
+}): BudgetResolution {
+  const promptBudget = input.promptBudget ?? null;
+  const filterBudget = input.filterBudget ?? null;
+
+  if (input.filterTouched === true && filterBudget !== null) {
+    return { budget: filterBudget, source: 'manual_filter' };
+  }
+  if (promptBudget !== null) return { budget: promptBudget, source: 'prompt' };
+  if (filterBudget !== null) return { budget: filterBudget, source: 'default_filter' };
+
+  const fallback = input.defaultBudget ?? null;
+  return fallback !== null
+    ? { budget: fallback, source: 'default_filter' }
+    : { budget: null, source: 'none' };
+}
+
+/** Strict catalogue ceiling: an item priced exactly at the budget is allowed. */
+export function filterProductsByMaxBudget(
+  catalog: CatalogItem[],
+  maxBudget: number | null
+): CatalogItem[] {
+  if (maxBudget === null) return catalog;
+  return catalog.filter((item) => item.price <= maxBudget);
+}
+
+export interface BudgetResolution {
+  budget: number | null;
+  source: BudgetSource;
 }
 
 export function validateRecommendationRequest(body: unknown): ValidationResult<RecommendationRequest> {
@@ -243,6 +357,16 @@ export function validateRecommendationRequest(body: unknown): ValidationResult<R
     limit = parsed;
   }
 
+  // A supplied-but-unusable budget is a genuine validation error (negative,
+  // malformed or unsupported). An omitted/empty budget simply means no ceiling.
+  let budget: number | null = null;
+  if (input.budget !== undefined && input.budget !== null && input.budget !== '') {
+    budget = parseBudget(input.budget);
+    if (budget === null) {
+      return { ok: false, error: 'Invalid budget amount. Enter a positive amount in INR.' };
+    }
+  }
+
   const prefs = input.userPreferences as Record<string, unknown> | undefined;
   let userPreferences: UserPreferencesContext | undefined;
   if (prefs && typeof prefs === 'object') {
@@ -265,7 +389,8 @@ export function validateRecommendationRequest(body: unknown): ValidationResult<R
       prompt: prompt || undefined,
       roomType: roomType || 'Living room',
       category: sanitizeText(input.category, 80),
-      budget: parseBudget(input.budget),
+      budget,
+      budgetTouched: input.budgetTouched === true,
       style: sanitizeText(input.style, 60),
       material: sanitizeText(input.material, 80),
       notes: sanitizeText(input.notes, MAX_NOTES_LENGTH),

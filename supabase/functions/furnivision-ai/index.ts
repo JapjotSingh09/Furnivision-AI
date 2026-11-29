@@ -19,11 +19,14 @@ import {
   buildExplanationPrompt,
   buildIntentExtractionPrompt,
   buildRoomAnalysisPrompt,
+  extractBudgetFromText,
+  filterProductsByMaxBudget,
   parseComparisonOutput,
   parseIntentExtractionOutput,
   parseRecommendationOutput,
   parseRoomAnalysisOutput,
   rankProductsByCompatibility,
+  resolveBudgetPrecedence,
   sanitizeText,
   validateComparisonRequest,
   validateRecommendationRequest,
@@ -250,14 +253,9 @@ function ruleBasedIntentExtractor(prompt: string, notes?: string): ExtractedInte
   else if (/brass/.test(text)) material = 'Brass';
   else if (/leather/.test(text)) material = 'Leather';
 
-  // Budget extraction (e.g. "under 30000", "under ₹35,000", "30k", "50000")
-  let max_budget: number | null = null;
-  const budgetMatch = text.match(/(?:under|below|budget|within|max)?\s*(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(?:k)?/i);
-  if (budgetMatch && budgetMatch[1]) {
-    let num = Number(budgetMatch[1].replace(/,/g, ''));
-    if (/k\b/i.test(budgetMatch[0])) num *= 1000;
-    if (num > 0 && num <= 100_000_000) max_budget = num;
-  }
+  // Budget extraction: only currency markers, budget cues or Indian magnitude
+  // words count. Room dimensions such as "14x16 ft" are never treated as money.
+  const max_budget = extractBudgetFromText(text);
 
   // Room size
   let room_size: 'small' | 'medium' | 'large' | null = null;
@@ -375,34 +373,49 @@ Deno.serve(async (req: Request) => {
         };
       }
 
-      // Explicit form inputs override extracted intents
+      // Explicit non-budget form inputs override extracted intents.
       if (validated.value.category) intent.category = validated.value.category.toLowerCase().replace(/\s+/g, '_');
-      if (validated.value.budget) intent.max_budget = validated.value.budget;
       if (validated.value.style && validated.value.style !== 'No preference') intent.style = validated.value.style;
       if (validated.value.material) intent.material = validated.value.material;
 
+      // Deterministic budget precedence (see contracts.ts):
+      // manually edited filter > explicit prompt budget > untouched default > none.
+      // The resolved ceiling is what we query, rank and report to the browser.
+      const budgetResolution = resolveBudgetPrecedence({
+        promptBudget: intent.max_budget,
+        filterBudget: validated.value.budget ?? null,
+        filterTouched: validated.value.budgetTouched === true,
+      });
+      intent.max_budget = budgetResolution.budget;
+      const effectiveBudget = budgetResolution.budget;
+      const budgetSource = budgetResolution.source;
+
       // --- STEP B: Supabase Catalogue Query ---
       // Query verified active catalogue items using caller's JWT client (RLS preserved)
-      let queryResult = await userClient
+      // The strict price ceiling is pushed into SQL so no over-budget row is
+      // even returned, then re-checked below as defence in depth.
+      let fullQuery = userClient
         .from('products')
         .select(
           'id,name,price,material,width,height,depth,length,description,city,stock_status,style,color,dimensions_unit,room_suitability,product_tags,weight,category:categories(name),manufacturer:manufacturers(business_name)'
         )
         .eq('is_active', true)
-        .neq('stock_status', 'out_of_stock')
-        .limit(200);
+        .neq('stock_status', 'out_of_stock');
+      if (effectiveBudget !== null) fullQuery = fullQuery.lte('price', effectiveBudget);
+      let queryResult = await fullQuery.limit(200);
 
       // Graceful fallback to standard columns if migration hasn't been run yet
       if (queryResult.error) {
         console.warn('Full column query failed, falling back to base columns:', queryResult.error.message);
-        queryResult = await userClient
+        let baseQuery = userClient
           .from('products')
           .select(
             'id,name,price,material,width,height,depth,description,city,stock_status,category:categories(name),manufacturer:manufacturers(business_name)'
           )
           .eq('is_active', true)
-          .neq('stock_status', 'out_of_stock')
-          .limit(200);
+          .neq('stock_status', 'out_of_stock');
+        if (effectiveBudget !== null) baseQuery = baseQuery.lte('price', effectiveBudget);
+        queryResult = await baseQuery.limit(200);
       }
 
       if (queryResult.error) {
@@ -410,13 +423,19 @@ Deno.serve(async (req: Request) => {
         return fail(502, 'CATALOG_UNAVAILABLE', 'The live catalogue could not be loaded.');
       }
 
-      const catalog = ((queryResult.data ?? []) as Array<Record<string, unknown>>).map(mapCatalogItem);
+      const allCatalogItems = ((queryResult.data ?? []) as Array<Record<string, unknown>>).map(mapCatalogItem);
+      // Defence in depth: never expose a product priced above the effective budget.
+      const catalog = filterProductsByMaxBudget(allCatalogItems, effectiveBudget);
       if (catalog.length === 0) {
         const empty: RecommendationResponse = {
           items: [],
-          summary: 'There are no active furniture pieces in the catalogue right now.',
+          summary: effectiveBudget !== null
+            ? `No active catalogue pieces are priced within ₹${effectiveBudget.toLocaleString('en-IN')}. Try a higher budget.`
+            : 'There are no active furniture pieces in the catalogue right now.',
           model: llm.textModel,
           extractedIntent: intent,
+          effectiveBudget,
+          budgetSource,
         };
         return json(empty);
       }
@@ -435,6 +454,8 @@ Deno.serve(async (req: Request) => {
           summary: `No live catalogue pieces closely match your criteria (${intent.summary || 'requested preferences'}). Try broadening your category, budget, or material selection.`,
           model: llm.textModel,
           extractedIntent: intent,
+          effectiveBudget,
+          budgetSource,
         };
         return json(noMatchResponse);
       }
@@ -501,6 +522,8 @@ Deno.serve(async (req: Request) => {
           `Here are ${finalItems.length} verified pieces matching your brief (${intent.summary}).`,
         model: llm.textModel,
         extractedIntent: intent,
+        effectiveBudget,
+        budgetSource,
       };
       return json(response);
     }

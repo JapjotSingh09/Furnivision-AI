@@ -17,6 +17,8 @@ const storageService = read('src/services/storageService.ts');
 const aiService = read('src/services/aiService.ts');
 const aiContracts = read('supabase/functions/furnivision-ai/contracts.ts');
 const assistantPage = read('src/pages/AIAssistant.tsx');
+const homePage = read('src/pages/Home.tsx');
+const showcase = read('src/components/AIRecommendationShowcase.tsx');
 const studioPage = read('src/pages/RoomStudio.tsx');
 
 // --- Storage policy hardening -------------------------------------------------
@@ -42,6 +44,15 @@ check('assistant no longer uses a timer-based fake reply', !/setTimeout|replyTim
 check('assistant passes AI reasons to real catalog cards', /reason=\{reasons\.get\(/.test(assistantPage));
 check('studio no longer shows fabricated fit or clearance metrics', !/96%|Walking Corridor|alert\(/.test(studioPage));
 check('studio labels overlays as conceptual, not AI renders', /CONCEPTUAL OVERLAY/.test(studioPage) && /AI-generated analysis/.test(studioPage));
+
+// --- Budget precedence / honest AI presentation -----------------------------
+check('assistant sends budget provenance to the Edge Function', /budgetTouched:/.test(assistantPage) && /userPreferences/.test(assistantPage));
+check('assistant syncs the displayed budget from the engine response', /effectiveBudget/.test(assistantPage) && /budgetSource/.test(assistantPage));
+check('Edge Function resolves budget precedence server side', /resolveBudgetPrecedence\(/.test(edge) && !/intent\.max_budget = validated\.value\.budget/.test(edge));
+check('catalogue query enforces the effective budget', /\.lte\('price', effectiveBudget\)/.test(edge) && /filterProductsByMaxBudget\(/.test(edge));
+check('homepage does not fabricate clearance or space-match figures', !/96\.4%|42 inches|FurniSpatial/.test(homePage + showcase));
+check('homepage CTA is Explore AI Recommendations', /Explore AI Recommendations/.test(homePage + showcase));
+check('homepage sample scenario is clearly labelled', /Sample Scenario|Sample scenario/.test(showcase));
 
 // --- Frontend secret scan -----------------------------------------------------
 const sourceFiles = [];
