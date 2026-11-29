@@ -1,14 +1,19 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Layers2, MapPin, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Heart, Layers2, MapPin, Scale, Sparkles } from 'lucide-react';
 import type { Product } from '../types';
 import { applyImageFallback } from '../lib/productImage';
+import { useWishlist } from '../context/useWishlist';
 
 interface RecommendationCardProps {
   product: Product;
   /** Explanation returned by the AI. Omitted when the provider gave none. */
   reason?: string;
   rank?: number;
+  score?: number;
+  matchedAttributes?: string[];
+  isSelectedForCompare?: boolean;
+  onToggleCompare?: (product: Product) => void;
   onPreview?: (product: Product) => void;
 }
 
@@ -21,95 +26,176 @@ export const RecommendationCard: React.FC<RecommendationCardProps> = ({
   product,
   reason,
   rank,
+  score,
+  matchedAttributes,
+  isSelectedForCompare,
+  onToggleCompare,
   onPreview,
-}) => (
-  <article className="group rounded-2xl bg-white border border-[#E5E1D8] overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 flex flex-col">
-    <div className="relative aspect-[4/3] overflow-hidden bg-[#FAF9F6]">
-      <img
-        src={product.image}
-        alt={product.name}
-        onError={(event) => applyImageFallback(event.currentTarget)}
-        loading="lazy"
-        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-      />
-      {rank !== undefined && (
-        <span className="absolute top-3 left-3 w-7 h-7 rounded-full bg-[#354B3A] text-white text-xs font-bold flex items-center justify-center shadow-xs">
-          {rank}
-        </span>
-      )}
-      <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold uppercase tracking-wider text-[#354B3A]">
-        {product.category}
-      </span>
-    </div>
+}) => {
+  const { isWishlisted, toggleWishlist } = useWishlist();
+  const wishlisted = isWishlisted(product.id);
 
-    <div className="p-5 flex flex-col flex-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-[#777777] mb-1.5">
-        <span className="truncate font-medium text-[#3D3D3D]">{product.manufacturer}</span>
-        <span className="flex items-center gap-0.5 shrink-0">
-          <MapPin className="w-3 h-3 text-[#C47C58]" />
-          {product.manufacturerCity}
-        </span>
+  return (
+    <article
+      className={`group rounded-2xl bg-white border transition-all duration-300 hover:-translate-y-0.5 flex flex-col overflow-hidden shadow-xs hover:shadow-lg ${
+        isSelectedForCompare ? 'border-[#354B3A] ring-2 ring-[#354B3A]/20' : 'border-[#E5E1D8]'
+      }`}
+    >
+      <div className="relative aspect-[4/3] overflow-hidden bg-[#FAF9F6]">
+        <img
+          src={product.image}
+          alt={product.name}
+          onError={(event) => applyImageFallback(event.currentTarget)}
+          loading="lazy"
+          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+
+        {/* Top Badges */}
+        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+          {rank !== undefined && (
+            <span className="w-7 h-7 rounded-full bg-[#354B3A] text-white text-xs font-bold flex items-center justify-center shadow-xs">
+              {rank}
+            </span>
+          )}
+          {score !== undefined && score > 0 && (
+            <span className="px-2.5 py-1 rounded-full bg-[#354B3A]/95 text-white backdrop-blur-xs text-[10px] font-bold tracking-wider shadow-xs flex items-center gap-1">
+              <Sparkles className="w-2.5 h-2.5 text-[#C47C58]" />
+              {score}% Match
+            </span>
+          )}
+        </div>
+
+        <div className="absolute top-3 right-3 flex items-center gap-1.5">
+          {/* Wishlist Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void toggleWishlist(product.id);
+            }}
+            className={`w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-xs transition-colors shadow-xs cursor-pointer ${
+              wishlisted
+                ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                : 'bg-white/90 text-[#777777] hover:text-rose-600 hover:bg-white'
+            }`}
+            title={wishlisted ? 'Remove from saved pieces' : 'Save to wishlist'}
+          >
+            <Heart className={`w-4 h-4 ${wishlisted ? 'fill-current' : ''}`} />
+          </button>
+
+          <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold uppercase tracking-wider text-[#354B3A]">
+            {product.category}
+          </span>
+        </div>
       </div>
 
-      <h3 className="font-serif text-base font-semibold text-[#252525] line-clamp-2 mb-2">
-        {product.name}
-      </h3>
-
-      {reason && (
-        <div className="mb-3 p-2.5 rounded-xl bg-[#FAF1EC] border border-[#C47C58]/15 flex gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-[#C47C58] shrink-0 mt-0.5" />
-          <p className="text-[11px] leading-relaxed text-[#6D4A37]">{reason}</p>
-        </div>
-      )}
-
-      <div className="mt-auto pt-3 border-t border-[#E5E1D8]/70">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <span className="block text-[10px] uppercase tracking-wider text-[#777777] font-semibold">
-              Catalogue price
-            </span>
-            <span className="text-lg font-bold text-[#252525]">
-              ₹{product.price.toLocaleString('en-IN')}
-            </span>
-          </div>
-          <span
-            className={`text-[10px] font-semibold px-2 py-1 rounded-full ${
-              product.inStock
-                ? 'bg-[#EBF0EC] text-[#354B3A]'
-                : 'bg-neutral-100 text-[#777777]'
-            }`}
-          >
-            {product.stock_status === 'made_to_order' ? 'Made to order' : product.inStock ? 'In stock' : 'Unavailable'}
+      <div className="p-5 flex flex-col flex-1">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[#777777] mb-1.5">
+          <span className="truncate font-medium text-[#3D3D3D]">{product.manufacturer}</span>
+          <span className="flex items-center gap-0.5 shrink-0">
+            <MapPin className="w-3 h-3 text-[#C47C58]" />
+            {product.manufacturerCity}
           </span>
         </div>
 
-        {product.material && (
-          <p className="mt-2 text-[11px] text-[#777777] truncate">{product.material}</p>
-        )}
-        {product.dimensions && (
-          <p className="mt-0.5 text-[11px] text-[#999999] truncate">{product.dimensions}</p>
+        <h3 className="font-serif text-base font-semibold text-[#252525] line-clamp-2 mb-2">
+          {product.name}
+        </h3>
+
+        {/* AI Grounded Reason */}
+        {reason && (
+          <div className="mb-3 p-2.5 rounded-xl bg-[#FAF1EC] border border-[#C47C58]/15 flex gap-2">
+            <Sparkles className="w-3.5 h-3.5 text-[#C47C58] shrink-0 mt-0.5" />
+            <p className="text-[11px] leading-relaxed text-[#6D4A37]">{reason}</p>
+          </div>
         )}
 
-        <div className="mt-4 flex items-center gap-2">
-          <Link
-            to={`/product/${product.id}`}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#354B3A] text-white text-xs font-semibold hover:bg-[#2B3D2F] transition-colors"
-          >
-            View Details <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-          {onPreview && (
-            <button
-              type="button"
-              onClick={() => onPreview(product)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#E5E1D8] text-[#354B3A] text-xs font-semibold hover:border-[#354B3A] hover:bg-[#F7F5F0] transition-colors cursor-pointer"
-              title="Preview this piece in Room Studio"
+        {/* Verified Match Tags */}
+        {matchedAttributes && matchedAttributes.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1">
+            {matchedAttributes.slice(0, 3).map((attr, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#EBF0EC] text-[#354B3A]"
+              >
+                <Check className="w-2.5 h-2.5" />
+                {attr}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-auto pt-3 border-t border-[#E5E1D8]/70">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="block text-[10px] uppercase tracking-wider text-[#777777] font-semibold">
+                Catalogue price
+              </span>
+              <span className="text-lg font-bold text-[#252525]">
+                ₹{product.price.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <span
+              className={`text-[10px] font-semibold px-2 py-1 rounded-full ${
+                product.inStock
+                  ? 'bg-[#EBF0EC] text-[#354B3A]'
+                  : 'bg-neutral-100 text-[#777777]'
+              }`}
             >
-              <Layers2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Overlay</span>
-            </button>
+              {product.stock_status === 'made_to_order' ? 'Made to order' : product.inStock ? 'In stock' : 'Unavailable'}
+            </span>
+          </div>
+
+          {product.material && (
+            <p className="mt-2 text-[11px] text-[#777777] truncate">
+              <span className="font-medium text-[#555555]">Material:</span> {product.material}
+            </p>
           )}
+          {product.dimensions && (
+            <p className="mt-0.5 text-[11px] text-[#999999] truncate">
+              <span className="font-medium text-[#777777]">Size:</span> {product.dimensions}
+            </p>
+          )}
+
+          <div className="mt-4 flex items-center gap-2">
+            <Link
+              to={`/product/${product.id}`}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#354B3A] text-white text-xs font-semibold hover:bg-[#2B3D2F] transition-colors"
+            >
+              View Details <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+
+            {onToggleCompare && (
+              <button
+                type="button"
+                onClick={() => onToggleCompare(product)}
+                className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  isSelectedForCompare
+                    ? 'border-[#354B3A] bg-[#354B3A] text-white'
+                    : 'border-[#E5E1D8] text-[#3D3D3D] hover:border-[#354B3A] hover:bg-[#F7F5F0]'
+                }`}
+                title={isSelectedForCompare ? 'Selected for comparison' : 'Add to comparison'}
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isSelectedForCompare ? 'Comparing' : 'Compare'}</span>
+              </button>
+            )}
+
+            {onPreview && (
+              <button
+                type="button"
+                onClick={() => onPreview(product)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#E5E1D8] text-[#354B3A] text-xs font-semibold hover:border-[#354B3A] hover:bg-[#F7F5F0] transition-colors cursor-pointer"
+                title="Preview this piece in Room Studio"
+              >
+                <Layers2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Overlay</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
-    </div>
-  </article>
-);
+    </article>
+  );
+};

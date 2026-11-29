@@ -46,6 +46,13 @@ export interface ProductRecord {
   width: number | null;
   height: number | null;
   depth: number | null;
+  length?: number | null;
+  dimensions_unit?: string;
+  style?: string | null;
+  color?: string | null;
+  room_suitability?: string[];
+  product_tags?: string[];
+  weight?: number | null;
   image_url: string;
   city: string;
   stock_status: 'in_stock' | 'made_to_order' | 'out_of_stock';
@@ -55,6 +62,15 @@ export interface ProductRecord {
   // Joined relation fields
   manufacturer?: ManufacturerRecord;
   category?: CategoryRecord;
+}
+
+export interface UserAiInteractionRecord {
+  id: string;
+  user_id: string;
+  prompt: string;
+  extracted_intent: Record<string, unknown> | null;
+  recommended_product_ids: string[];
+  created_at: string;
 }
 
 export interface EnquiryRecord {

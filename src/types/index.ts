@@ -31,7 +31,17 @@ export interface Product {
   image: string;
   secondaryImages?: string[];
   dimensions?: string;
+  width?: number;
+  height?: number;
+  depth?: number;
+  length?: number;
+  dimensions_unit?: string;
   material?: string;
+  style?: string;
+  color?: string;
+  room_suitability?: string[];
+  product_tags?: string[];
+  weight?: number;
   inStock: boolean;
   stock_status?: 'in_stock' | 'made_to_order' | 'out_of_stock';
   isTrending?: boolean;
@@ -88,11 +98,23 @@ export function mapProductRecordToUI(record: ProductRecord, summary?: ReviewSumm
     reviewCount: summary?.reviewCount ?? 0,
     image: resolveProductImage(record.image_url) || '',
     dimensions: dimensionString,
+    width: record.width || undefined,
+    height: record.height || undefined,
+    depth: record.depth || undefined,
+    length: record.length || undefined,
+    dimensions_unit: record.dimensions_unit || 'cm',
     material: record.material || undefined,
+    style: record.style || undefined,
+    color: record.color || undefined,
+    room_suitability: record.room_suitability || undefined,
+    product_tags: record.product_tags || undefined,
+    weight: record.weight || undefined,
     inStock: record.stock_status !== 'out_of_stock',
     stock_status: record.stock_status,
     description: record.description || 'No description has been provided for this piece yet.',
-    tags: record.category?.name ? [record.category.name] : [],
+    tags: record.product_tags && record.product_tags.length > 0 
+      ? record.product_tags 
+      : record.category?.name ? [record.category.name] : [],
     createdAt: record.created_at,
     manufacturerDescription: record.manufacturer?.description || undefined,
     manufacturerSpecialization: record.manufacturer?.specialization || undefined,

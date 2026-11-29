@@ -3,6 +3,7 @@ import {
   AI_FUNCTION_NAME,
   type AiEnvelope,
   type AiErrorEnvelope,
+  type ComparisonResponse,
   type RecommendationRequest,
   type RecommendationResponse,
   type RoomAnalysisRequest,
@@ -129,6 +130,11 @@ export const aiService = {
   /** Requests catalog-grounded recommendations. Product data is loaded by the caller from the DB. */
   async recommend(request: RecommendationRequest): Promise<RecommendationResponse> {
     return invokeAi<RecommendationResponse>({ action: 'recommend', ...request });
+  },
+
+  /** Requests AI-grounded comparison between 2 to 4 verified catalogue products. */
+  async compare(productIds: string[]): Promise<ComparisonResponse> {
+    return invokeAi<ComparisonResponse>({ action: 'compare', productIds });
   },
 
   /** Requests a structured analysis of the caller's private room photograph. */
